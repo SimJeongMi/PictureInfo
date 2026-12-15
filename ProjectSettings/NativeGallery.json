@@ -1,0 +1,6 @@
+{
+    "AutomatedSetup": true,
+    "PhotoLibraryUsageDescription": "사진 속 얼굴에 이름을 붙이기 위해 사진을 불러옵니다.",
+    "PhotoLibraryAdditionsUsageDescription": "사진을 앨범에 저장하기 위해 필요합니다.",
+    "DontAskLimitedPhotosPermissionAutomaticallyOnIos14": true
+}
