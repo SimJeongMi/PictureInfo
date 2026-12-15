@@ -13,11 +13,11 @@ namespace PictureInfo
 
         public static void Init()
         {
-            Regular = Resources.Load<TMP_FontAsset>("Fonts/NotoSansKR-Regular SDF");
-            Bold = Resources.Load<TMP_FontAsset>("Fonts/NotoSansKR-Bold SDF");
+            Regular = Resources.Load<TMP_FontAsset>($"Fonts/{Theme.FontFamily}-Regular SDF");
+            Bold = Resources.Load<TMP_FontAsset>($"Fonts/{Theme.FontFamily}-Bold SDF");
             if (Regular == null)
             {
-                Debug.LogError("한글 글꼴(Resources/Fonts/NotoSansKR-Regular SDF)이 없습니다. 메뉴 PictureInfo > Setup Project 를 실행하세요.");
+                Debug.LogError($"한글 글꼴(Resources/Fonts/{Theme.FontFamily}-Regular SDF)이 없습니다. 메뉴 PictureInfo > Setup Project 를 실행하세요.");
                 Regular = TMP_Settings.defaultFontAsset;
             }
             if (Bold == null) Bold = Regular;
@@ -322,7 +322,7 @@ namespace PictureInfo
             input.caretWidth = 4;
             input.customCaretColor = true;
             input.caretColor = Theme.Primary;
-            input.selectionColor = new Color(0.36f, 0.55f, 0.85f, 0.35f);
+            input.selectionColor = new Color(0.91f, 0.64f, 0.23f, 0.35f); // 주황
             input.navigation = new Navigation { mode = Navigation.Mode.None };
 
             bg.gameObject.SetActive(true);

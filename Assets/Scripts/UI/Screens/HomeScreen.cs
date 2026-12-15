@@ -44,7 +44,7 @@ namespace PictureInfo
 
         public override void OnShow()
         {
-            App.SetBackground(Theme.Bg);
+            App.SetBackground(Theme.Bg, Theme.Bg, Color.white); // 아래 탭 막대가 흰색
             Rebuild();
         }
 

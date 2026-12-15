@@ -2,20 +2,24 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace PictureInfo
 {
     /// <summary>
     /// 사진 한 장을 크게 보고, 얼굴 네모를 눌러 누구인지 보거나 이름을 넣는 화면.
-    /// '얼굴 편집'에서는 빠진 얼굴 추가, 잘못된 네모 지우기, 사진 지우기를 한다.
+    /// '얼굴 편집'에서는 빠진 얼굴 추가, 네모 옮기기, 잘못된 네모 지우기, 사진 지우기를 한다.
+    /// 편집 중에 네모를 누르면 그 네모가 맨 앞으로 나온다. 겹친 곳을 한 번 더 누르면 뒤의 네모가 나온다.
     /// </summary>
     public class PhotoScreen : UIScreen
     {
         const float BottomBarHeight = 330;
-        const float MinTapSize = 130;
-        const float TagMinScale = 0.6f; // 단체 사진에서 이름표가 얼굴을 가리지 않도록 줄이는 한계   // 작은 얼굴도 누르기 쉽게 터치 영역을 최소 이만큼
+        const float MinTapSize = 130;   // 작은 얼굴도 누르기 쉽게 터치 영역을 최소 이만큼
+        const float TagMinScale = 0.6f; // 단체 사진에서 이름표가 얼굴을 가리지 않도록 줄이는 한계
         const float OutlineBase = 1.6f;
+        const float SelectedOutline = 0.55f; // 고른 네모는 테두리를 이만큼 두껍게 (값이 작을수록 두꺼움)
+        const string UnknownLabel = "이름 넣기";
 
         readonly PhotoEntry m_Photo;
         readonly string m_HighlightPersonId;
@@ -23,16 +27,21 @@ namespace PictureInfo
 
         Texture2D m_Tex;
         ZoomPanArea m_Zoom;
-        RectTransform m_Faces;
+        RectTransform m_Faces, m_Deletes;
         bool m_Edit;
         TextMeshProUGUI m_Hint;
         Button m_EditButton;
         RectTransform m_ViewButtons, m_EditButtons;
 
+        // 편집 중 고른 네모 (맨 앞에 보이고, 끌어서 옮길 수 있다)
+        string m_SelectedId;
+        Vector2 m_DragStartLocal;
+        Rect m_DragStartRect;
+
         class FaceView
         {
             public FaceTag face;
-            public Image box;
+            public Image box, fill;
             public RectTransform hit, tag, del;
             public TextMeshProUGUI label;
         }
@@ -57,7 +66,7 @@ namespace PictureInfo
             UIKit.TextButton(top.transform, "← 뒤로", Color.white, () => App.Back(), 250, Theme.LargeSize);
             var date = UIKit.Label(top.transform, UIKit.FormatDate(m_Photo.addedAt), Theme.SmallSize, new Color(1, 1, 1, 0.75f), false, TextAlignmentOptions.Center);
             UIKit.Size(date, flexW: 1);
-            m_EditButton = UIKit.Button(top.transform, "얼굴 편집", Theme.Hex(0x3C3C3C), Color.white, ToggleEdit, -1, Theme.BodySize);
+            m_EditButton = UIKit.Button(top.transform, "얼굴 편집", Theme.BarButton, Color.white, ToggleEdit, -1, Theme.BodySize);
             UIKit.Size(m_EditButton, width: 270, flexH: 1);
 
             // 가운데: 사진
@@ -70,6 +79,9 @@ namespace PictureInfo
             var pic = UIKit.Picture(content, m_Tex, "Photo");
             UIKit.Stretch(pic.rectTransform);
             m_Faces = UIKit.Stretch(UIKit.Node("Faces", content));
+            // 지우기(×) 버튼은 모든 네모 위에 따로 둔다: 네모가 겹쳐도 보이는 ×는 늘 눌린다.
+            m_Deletes = UIKit.Stretch(UIKit.Node("Deletes", content));
+            m_Deletes.gameObject.SetActive(false);
 
             m_Zoom = area.gameObject.AddComponent<ZoomPanArea>();
             m_Zoom.Content = content;
@@ -83,21 +95,24 @@ namespace PictureInfo
             UIKit.DockBottom(bottom.rectTransform, BottomBarHeight);
             UIKit.VStack(bottom, 22, 40, 40, 30, 36);
             m_Hint = UIKit.Label(bottom.transform, "", Theme.BodySize - 4, Color.white, false, TextAlignmentOptions.Center);
+            m_Hint.enableAutoSizing = true; // 두 줄에 안 들어가면 조금 줄인다
+            m_Hint.fontSizeMax = Theme.BodySize - 4;
+            m_Hint.fontSizeMin = 34;
             UIKit.Size(m_Hint, 120);
 
             m_ViewButtons = UIKit.Row(bottom.transform, 28, "ViewButtons");
-            UIKit.Size(UIKit.Button(m_ViewButtons, "+  크게", Theme.Hex(0x3C3C3C), Color.white, () => m_Zoom.ZoomBy(1.6f)), flexW: 1);
-            UIKit.Size(UIKit.Button(m_ViewButtons, "-  작게", Theme.Hex(0x3C3C3C), Color.white, () => m_Zoom.ZoomBy(1f / 1.6f)), flexW: 1);
+            UIKit.Size(UIKit.Button(m_ViewButtons, "+  크게", Theme.BarButton, Color.white, () => m_Zoom.ZoomBy(1.6f)), flexW: 1);
+            UIKit.Size(UIKit.Button(m_ViewButtons, "-  작게", Theme.BarButton, Color.white, () => m_Zoom.ZoomBy(1f / 1.6f)), flexW: 1);
 
             m_EditButtons = UIKit.Row(bottom.transform, 28, "EditButtons");
             UIKit.Size(UIKit.Button(m_EditButtons, "사진 지우기", Theme.Danger, Color.white, ConfirmDeletePhoto), flexW: 1);
-            UIKit.Size(UIKit.Button(m_EditButtons, "편집 끝내기", Theme.Primary, Color.white, ToggleEdit), flexW: 1);
+            UIKit.Size(UIKit.Button(m_EditButtons, "편집 끝내기", Theme.Accent, Theme.BrandNavy, ToggleEdit), flexW: 1);
             m_EditButtons.gameObject.SetActive(false);
         }
 
         public override void OnShow()
         {
-            App.SetBackground(Theme.PhotoBg);
+            App.SetBackground(Theme.PhotoBg, Theme.BarDark, Theme.BarDark);
             m_Zoom.Fit();
             RefreshFaces();
             if (m_JustAdded)
@@ -123,11 +138,17 @@ namespace PictureInfo
 
         // ---------------- 얼굴 네모 ----------------
 
+        FaceView Selected => m_SelectedId == null ? null : m_Views.FirstOrDefault(v => v.face.id == m_SelectedId);
+
         void RefreshFaces()
         {
             UIKit.DestroyChildren(m_Faces);
+            UIKit.DestroyChildren(m_Deletes);
             m_Views.Clear();
             foreach (var f in m_Photo.faces) m_Views.Add(CreateFaceView(f));
+            var sel = Selected;
+            if (sel != null) BringToFront(sel);
+            else m_SelectedId = null;
             ApplyZoomToViews();
             UpdateHint();
         }
@@ -140,92 +161,118 @@ namespace PictureInfo
 
             var box = UIKit.Box(m_Faces, color, SpriteFactory.Outline, "Face");
             box.raycastTarget = true;
-            var rt = box.rectTransform;
-            rt.anchorMin = new Vector2(f.x, 1 - f.y - f.h);
-            rt.anchorMax = new Vector2(f.x + f.w, 1 - f.y);
-            rt.offsetMin = rt.offsetMax = Vector2.zero;
-            var btn = box.gameObject.AddComponent<Button>();
-            btn.transition = Selectable.Transition.None;
-            btn.onClick.AddListener(() => OnFaceTap(f));
+            var view = new FaceView { face = f, box = box };
+
+            // 편집 중 고른 네모에 깔리는 옅은 바탕
+            view.fill = UIKit.Box(box.transform, new Color(color.r, color.g, color.b, 0.25f), SpriteFactory.Rounded, "Fill");
+            UIKit.Stretch(view.fill.rectTransform);
+            view.fill.gameObject.SetActive(false);
+
+            var input = box.gameObject.AddComponent<FaceBoxInput>();
+            input.CanMove = () => m_Edit;
+            input.Clicked = e => OnFaceClicked(view, e);
+            input.DragBegan = e => BeginMoveFace(view, e);
+            input.Dragged = e => MoveFace(view, e);
+            input.DragEnded = _ => DataStore.Save();
 
             // 작은 얼굴용 넓은 터치 영역 (보이지 않음)
             var hit = UIKit.Box(box.transform, new Color(0, 0, 0, 0), null, "Hit");
             hit.raycastTarget = true;
             UIKit.Stretch(hit.rectTransform);
+            view.hit = hit.rectTransform;
 
-            // 이름표 (네모 아래, 공간이 없으면 위 — ApplyZoomToViews에서 정함)
+            // 이름표 (네모 아래, 공간이 없으면 위 — ApplyZoom에서 정함)
             var tag = UIKit.Card(box.transform, person != null
-                ? (highlight ? new Color(0.05f, 0.35f, 0.55f, 0.95f) : new Color(0.06f, 0.36f, 0.18f, 0.95f))
-                : new Color(1f, 0.70f, 0f, 0.97f), 2.2f, "Tag");
+                ? Theme.TagKnown
+                : Theme.TagUnknown, 2.2f, "Tag");
             tag.raycastTarget = true;
-            var trt = tag.rectTransform;
             UIKit.HStack(tag, 0, 22, 22, 4, 6, TextAnchor.MiddleCenter);
             var fit = tag.gameObject.AddComponent<ContentSizeFitter>();
             fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            var label = UIKit.Label(tag.transform, person != null ? person.name : "누구?", 42,
-                person != null ? Color.white : Theme.Text, true, TextAlignmentOptions.Center);
+            var label = UIKit.Label(tag.transform, person != null ? person.name : UnknownLabel, 42,
+                person != null ? (highlight ? Theme.BrandOrange : Color.white) : Theme.BrandNavy, true, TextAlignmentOptions.Center);
             label.textWrappingMode = TextWrappingModes.NoWrap;
+            view.tag = tag.rectTransform;
+            view.label = label;
 
-            // 편집 모드의 지우기(×) 버튼
-            var del = UIKit.Box(box.transform, Theme.Danger, SpriteFactory.Circle, "Delete");
+            // 편집 모드의 지우기(×) 버튼: 네모 오른쪽 위 모서리, 모든 네모보다 위 층(m_Deletes)
+            var del = UIKit.Box(m_Deletes, Theme.Danger, SpriteFactory.Circle, "Delete");
             del.raycastTarget = true;
-            var drt = del.rectTransform;
-            drt.anchorMin = drt.anchorMax = new Vector2(1, 1);
-            drt.pivot = new Vector2(0.5f, 0.5f);
-            drt.sizeDelta = new Vector2(100, 100);
-            var x = UIKit.Label(del.transform, "×", 76, Color.white, true, TextAlignmentOptions.Center);
+            view.del = del.rectTransform;
+            view.del.pivot = new Vector2(0.5f, 0.5f);
+            view.del.sizeDelta = new Vector2(100, 100);
+            var x = UIKit.Label(del.transform, "×", 100, Color.white, true, TextAlignmentOptions.Center);
             UIKit.Stretch(x.rectTransform, 0, 0, 0, 6);
             var delBtn = del.gameObject.AddComponent<Button>();
-            delBtn.onClick.AddListener(() => ConfirmDeleteFace(f));
-            del.gameObject.SetActive(m_Edit);
+            delBtn.onClick.AddListener(() => ConfirmDeleteFace(view));
 
-            return new FaceView { face = f, box = box, hit = hit.rectTransform, tag = trt, del = drt, label = label };
+            PlaceBox(view);
+            return view;
+        }
+
+        /// <summary>얼굴 좌표(사진 기준 0~1, 원점 왼쪽 위)에 맞춰 네모와 × 자리를 정한다.</summary>
+        static void PlaceBox(FaceView v)
+        {
+            var f = v.face;
+            var rt = v.box.rectTransform;
+            rt.anchorMin = new Vector2(f.x, 1 - f.y - f.h);
+            rt.anchorMax = new Vector2(f.x + f.w, 1 - f.y);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            v.del.anchorMin = v.del.anchorMax = new Vector2(f.x + f.w, 1 - f.y);
+            v.del.anchoredPosition = Vector2.zero;
+        }
+
+        void ApplyZoomToViews()
+        {
+            foreach (var v in m_Views) ApplyZoom(v);
         }
 
         /// <summary>
         /// 확대해도 × 버튼·테두리 두께는 화면에서 같은 크기로 보이게 한다.
         /// 이름표는 얼굴이 작게 보일 때(단체 사진) 함께 작아지고, 크게 보기를 누르면 원래 크기로 돌아온다.
         /// </summary>
-        void ApplyZoomToViews()
+        void ApplyZoom(FaceView v)
         {
+            if (!v.box) return;
             float z = m_Zoom ? m_Zoom.Zoom : 1f;
             float contentH = m_Zoom ? m_Zoom.Content.rect.height : 0f;
-            foreach (var v in m_Views)
-            {
-                if (!v.box) continue;
-                v.box.pixelsPerUnitMultiplier = OutlineBase * z;
-                v.del.localScale = Vector3.one / z;
+            bool selected = m_Edit && v.face.id == m_SelectedId;
+            v.box.pixelsPerUnitMultiplier = OutlineBase * z * (selected ? SelectedOutline : 1f);
+            v.fill.pixelsPerUnitMultiplier = v.box.pixelsPerUnitMultiplier * 4f / 3f; // 테두리와 같은 둥글기
+            v.fill.gameObject.SetActive(selected);
+            v.del.localScale = Vector3.one / z;
 
-                // 이름표 크기: 화면에 보이는 얼굴 폭의 1.5배를 넘지 않게 (최소 60%)
-                float faceW = v.box.rectTransform.rect.width * z;
-                float tagW = v.label.preferredWidth + 44f, tagH = v.label.preferredHeight + 10f;
-                float s = tagW > 0 ? Mathf.Clamp(faceW * 1.5f / tagW, TagMinScale, 1f) : 1f;
-                v.tag.localScale = Vector3.one * (s / z);
+            // 이름표 크기: 화면에 보이는 얼굴 폭의 1.5배를 넘지 않게 (최소 60%)
+            float faceW = v.box.rectTransform.rect.width * z;
+            float tagW = v.label.preferredWidth + 44f, tagH = v.label.preferredHeight + 10f;
+            float s = tagW > 0 ? Mathf.Clamp(faceW * 1.5f / tagW, TagMinScale, 1f) : 1f;
+            v.tag.localScale = Vector3.one * (s / z);
 
-                // 얼굴 아래에 이름표 들어갈 자리가 없으면 위에 단다
-                float spaceBelow = (1f - v.face.y - v.face.h) * contentH * z;
-                bool above = spaceBelow < tagH * s + 12f;
-                v.tag.anchorMin = v.tag.anchorMax = new Vector2(0.5f, above ? 1 : 0);
-                v.tag.pivot = new Vector2(0.5f, above ? 0 : 1);
-                v.tag.anchoredPosition = new Vector2(0, (above ? 8f : -8f) / z);
+            // 얼굴 아래에 이름표 들어갈 자리가 없으면 위에 단다
+            float spaceBelow = (1f - v.face.y - v.face.h) * contentH * z;
+            bool above = spaceBelow < tagH * s + 12f;
+            v.tag.anchorMin = v.tag.anchorMax = new Vector2(0.5f, above ? 1 : 0);
+            v.tag.pivot = new Vector2(0.5f, above ? 0 : 1);
+            v.tag.anchoredPosition = new Vector2(0, (above ? 8f : -8f) / z);
 
-                var size = v.box.rectTransform.rect.size;
-                float target = MinTapSize / z;
-                float px = Mathf.Max(0, (target - size.x) / 2f), py = Mathf.Max(0, (target - size.y) / 2f);
-                v.hit.offsetMin = new Vector2(-px, -py);
-                v.hit.offsetMax = new Vector2(px, py);
-            }
+            var size = v.box.rectTransform.rect.size;
+            float target = MinTapSize / z;
+            float px = Mathf.Max(0, (target - size.x) / 2f), py = Mathf.Max(0, (target - size.y) / 2f);
+            v.hit.offsetMin = new Vector2(-px, -py);
+            v.hit.offsetMax = new Vector2(px, py);
         }
 
         void UpdateHint()
         {
             if (m_Edit)
-                m_Hint.text = "빠진 얼굴은 그 자리를 누르면 네모가 생겨요.\n잘못된 네모는 빨간 × 를 눌러 지워요.";
+                m_Hint.text = Selected != null
+                    ? "고른 네모는 끌어서 옮기고, × 로 지워요.\n겹친 곳을 또 누르면 뒤의 네모가 나와요."
+                    : "빈 곳을 누르면 네모가 생겨요.\n네모는 끌어서 옮기고, × 로 지워요.";
             else if (m_Photo.faces.Count == 0)
                 m_Hint.text = "얼굴을 찾지 못했어요.\n'얼굴 편집'을 눌러 직접 추가해 보세요.";
             else if (m_Photo.faces.Any(f => DataStore.GetPerson(f.personId) == null))
-                m_Hint.text = "노란 네모를 눌러\n누구인지 이름을 넣어 주세요.";
+                m_Hint.text = "주황색 네모를 눌러\n누구인지 이름을 넣어 주세요.";
             else
                 m_Hint.text = "얼굴을 누르면\n그 사람의 정보가 나와요.";
         }
@@ -233,12 +280,15 @@ namespace PictureInfo
         void ToggleEdit()
         {
             m_Edit = !m_Edit;
+            if (!m_Edit) m_SelectedId = null;
             m_EditButton.GetComponentInChildren<TextMeshProUGUI>().text = m_Edit ? "완료" : "얼굴 편집";
-            ((Image)m_EditButton.targetGraphic).color = m_Edit ? Theme.Primary : Theme.Hex(0x3C3C3C);
+            ((Image)m_EditButton.targetGraphic).color = m_Edit ? Theme.Accent : Theme.BarButton;
+            m_EditButton.GetComponentInChildren<TextMeshProUGUI>().color = m_Edit ? Theme.BrandNavy : Color.white;
             m_ViewButtons.gameObject.SetActive(!m_Edit);
             m_EditButtons.gameObject.SetActive(m_Edit);
             m_Zoom.DoubleTapZoom = !m_Edit;
-            foreach (var v in m_Views) if (v.del) v.del.gameObject.SetActive(m_Edit);
+            m_Deletes.gameObject.SetActive(m_Edit);
+            ApplyZoomToViews();
             UpdateHint();
         }
 
@@ -251,17 +301,85 @@ namespace PictureInfo
             float side = sizes.Count > 0 ? sizes[sizes.Count / 2] : 0.15f * Mathf.Min(W, H);
             float w = side / W, h = side / H;
             float x = Mathf.Clamp(n.x - w / 2f, 0, 1 - w), y = Mathf.Clamp(n.y - h / 2f, 0, 1 - h);
-            DataStore.AddManualFace(m_Photo, new Rect(x, y, w, h));
+            var face = DataStore.AddManualFace(m_Photo, new Rect(x, y, w, h));
+            m_SelectedId = face.id;
             RefreshFaces();
-            App.Toast("네모를 추가했어요.\n'완료'를 누른 뒤 네모를 눌러 이름을 넣어요.");
+            App.Toast("네모를 추가했어요.\n손가락으로 끌어서 얼굴에 맞춰 주세요.");
         }
 
-        void ConfirmDeleteFace(FaceTag f)
+        // ---------------- 편집 중 네모 고르기 / 옮기기 ----------------
+
+        void OnFaceClicked(FaceView v, PointerEventData e)
         {
+            if (!m_Edit)
+            {
+                OnFaceTap(v.face);
+                return;
+            }
+            // 누른 자리에 겹쳐 있는 네모들(앞의 것부터). 고른 네모가 그 안에 있으면 바로 뒤의 네모를 고른다:
+            // 겹친 곳을 누를 때마다 앞 → 뒤 → 다시 앞 순서로 돌아가며 맨 앞으로 나온다.
+            var cam = e.pressEventCamera;
+            var stack = m_Views
+                .Where(o => o == v || RectTransformUtility.RectangleContainsScreenPoint(o.hit, e.position, cam))
+                .OrderByDescending(o => o.box.transform.GetSiblingIndex())
+                .ToList();
+            int i = stack.FindIndex(o => o.face.id == m_SelectedId);
+            Select(i >= 0 ? stack[(i + 1) % stack.Count] : v);
+        }
+
+        void Select(FaceView v)
+        {
+            m_SelectedId = v?.face.id;
+            if (v != null) BringToFront(v);
+            ApplyZoomToViews();
+            UpdateHint();
+        }
+
+        static void BringToFront(FaceView v)
+        {
+            v.box.transform.SetAsLastSibling();
+            v.del.SetAsLastSibling();
+        }
+
+        void BeginMoveFace(FaceView v, PointerEventData e)
+        {
+            if (m_SelectedId != v.face.id) Select(v);
+            StartDragAt(v, e);
+        }
+
+        void StartDragAt(FaceView v, PointerEventData e)
+        {
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(m_Faces, e.position, e.pressEventCamera, out m_DragStartLocal);
+            m_DragStartRect = new Rect(v.face.x, v.face.y, v.face.w, v.face.h);
+        }
+
+        void MoveFace(FaceView v, PointerEventData e)
+        {
+            if (m_Zoom.IsPinching) { StartDragAt(v, e); return; } // 두 손가락으로 확대하는 동안은 옮기지 않는다
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(m_Faces, e.position, e.pressEventCamera, out var local)) return;
+            var size = m_Faces.rect.size;
+            if (size.x <= 0 || size.y <= 0) return;
+            var d = local - m_DragStartLocal;
+            var f = v.face;
+            f.x = Mathf.Clamp(m_DragStartRect.x + d.x / size.x, 0, 1 - f.w);
+            f.y = Mathf.Clamp(m_DragStartRect.y - d.y / size.y, 0, 1 - f.h);
+            PlaceBox(v);
+            ApplyZoom(v);
+        }
+
+        void ConfirmDeleteFace(FaceView v)
+        {
+            Select(v); // 어느 네모를 지우는지 보이도록 앞으로
+            var f = v.face;
             var p = DataStore.GetPerson(f.personId);
             App.Confirm("이 네모를 지울까요?",
                 p != null ? $"{p.name}님 이름표도 이 사진에서 빠져요.\n(사람 정보는 그대로 남아요)" : "얼굴이 아닌 곳에 생긴 네모라면\n지워 주세요.",
-                "지우기", Theme.Danger, () => { DataStore.RemoveFace(m_Photo, f); RefreshFaces(); });
+                "지우기", Theme.Danger, () =>
+                {
+                    DataStore.RemoveFace(m_Photo, f);
+                    if (m_SelectedId == f.id) m_SelectedId = null;
+                    RefreshFaces();
+                });
         }
 
         void ConfirmDeletePhoto()

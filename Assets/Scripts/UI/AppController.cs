@@ -42,14 +42,16 @@ namespace PictureInfo
 
         Canvas m_Canvas;
         CanvasScaler m_Scaler;
-        Image m_Background;
+        Image m_Background, m_TopFill, m_BottomFill;
         RectTransform m_SafeRoot, m_ScreenLayer, m_OverlayLayer, m_ToastLayer;
+        float m_NextBarPoll;
         readonly List<UIScreen> m_Stack = new List<UIScreen>();
         readonly List<Overlay> m_Overlays = new List<Overlay>();
         FaceDetector m_Detector;
         Rect m_LastSafeArea;
         Vector2Int m_LastScreenSize;
         Coroutine m_ToastRoutine;
+        IntroOverlay m_Intro;
 
         public FaceDetector Detector => m_Detector ??= new FaceDetector();
         public float CanvasScale => m_Canvas ? m_Canvas.scaleFactor : 1f;
@@ -61,12 +63,19 @@ namespace PictureInfo
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
             Application.targetFrameRate = 60;
+            SystemBars.Init();
             DataStore.Load();
             UIKit.Init();
             BuildRoot();
         }
 
-        void Start() => Push(new HomeScreen());
+        void Start()
+        {
+            Push(new HomeScreen());
+            // 홈 화면을 뒤에 미리 만들어 두고, 그 위에 시작 화면을 띄웠다가 걷어낸다.
+            m_Intro = new IntroOverlay(m_Canvas.transform);
+            StartCoroutine(m_Intro.Play(warmUp: () => _ = Detector, onDone: () => m_Intro = null));
+        }
 
         void OnDestroy()
         {
@@ -79,8 +88,19 @@ namespace PictureInfo
             var kb = Keyboard.current; // 안드로이드 '뒤로' 버튼은 Escape로 들어온다
             if (kb != null && kb.escapeKey.wasPressedThisFrame) Back();
 
-            if (Screen.safeArea != m_LastSafeArea || m_LastScreenSize.x != Screen.width || m_LastScreenSize.y != Screen.height)
+            bool barsChanged = false;
+            if (Time.unscaledTime >= m_NextBarPoll)
+            {
+                m_NextBarPoll = Time.unscaledTime + 0.5f; // 내비게이션 방식(버튼/제스처)을 바꾸면 막대 높이도 바뀐다
+                barsChanged = SystemBars.Poll();
+            }
+            if (barsChanged || Screen.safeArea != m_LastSafeArea || m_LastScreenSize.x != Screen.width || m_LastScreenSize.y != Screen.height)
                 ApplySafeArea();
+        }
+
+        void OnApplicationFocus(bool focus)
+        {
+            if (focus) SystemBars.Reapply();
         }
 
         // ---------------- 뼈대 ----------------
@@ -113,6 +133,9 @@ namespace PictureInfo
 
             m_Background = UIKit.Box(canvasGo.transform, Theme.Bg, null, "Background");
             UIKit.Stretch(m_Background.rectTransform);
+            // 상태 표시줄 / 내비게이션 바 뒤에 비치는 색 (화면의 위·아래 막대 색과 이어지게)
+            m_TopFill = UIKit.Box(canvasGo.transform, Theme.Bg, null, "StatusBarFill");
+            m_BottomFill = UIKit.Box(canvasGo.transform, Theme.Bg, null, "NavBarFill");
 
             m_SafeRoot = UIKit.Stretch(UIKit.Node("SafeArea", canvasGo.transform));
             m_ScreenLayer = UIKit.Stretch(UIKit.Node("Screens", m_SafeRoot));
@@ -126,17 +149,36 @@ namespace PictureInfo
             m_LastSafeArea = Screen.safeArea;
             m_LastScreenSize = new Vector2Int(Screen.width, Screen.height);
             if (Screen.width <= 0 || Screen.height <= 0) return;
-            var size = new Vector2(Screen.width, Screen.height);
-            m_SafeRoot.anchorMin = m_LastSafeArea.position / size;
-            m_SafeRoot.anchorMax = (m_LastSafeArea.position + m_LastSafeArea.size) / size;
+            float w = Screen.width, h = Screen.height;
+            var sa = m_LastSafeArea;
+            // 노치 등 안전 영역과 상태 표시줄/내비게이션 바 중 더 많이 가리는 쪽을 피한다.
+            float top = Mathf.Clamp(Mathf.Max(h - sa.yMax, SystemBars.TopPx), 0, h * 0.25f);
+            float bottom = Mathf.Clamp(Mathf.Max(sa.yMin, SystemBars.BottomPx), 0, h * 0.25f);
+            m_SafeRoot.anchorMin = new Vector2(sa.xMin / w, bottom / h);
+            m_SafeRoot.anchorMax = new Vector2(sa.xMax / w, 1f - top / h);
             m_SafeRoot.offsetMin = m_SafeRoot.offsetMax = Vector2.zero;
+            PlaceFill(m_TopFill.rectTransform, 1f - top / h, 1f);
+            PlaceFill(m_BottomFill.rectTransform, 0f, bottom / h);
             // 세로 화면은 폭 기준, (에디터 등) 가로 화면은 높이 기준으로 맞춘다.
             m_Scaler.matchWidthOrHeight = Screen.width > Screen.height ? 1f : 0f;
         }
 
-        public void SetBackground(Color c)
+        static void PlaceFill(RectTransform rt, float yMin, float yMax)
+        {
+            rt.anchorMin = new Vector2(0, yMin);
+            rt.anchorMax = new Vector2(1, yMax);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+
+        /// <summary>화면 바탕색. top/bottom은 상태 표시줄·내비게이션 바 뒤 색 (보통 그 화면의 위·아래 막대 색).</summary>
+        public void SetBackground(Color c, Color? top = null, Color? bottom = null)
         {
             if (m_Background) m_Background.color = c;
+            var t = top ?? c;
+            var b = bottom ?? c;
+            if (m_TopFill) m_TopFill.color = t;
+            if (m_BottomFill) m_BottomFill.color = b;
+            SystemBars.SetColors(t, b);
         }
 
         // ---------------- 화면 이동 ----------------
@@ -168,6 +210,7 @@ namespace PictureInfo
 
         public void Back()
         {
+            if (m_Intro != null && m_Intro.IsPlaying) return; // 시작 화면 중에는 '뒤로'를 무시
             if (m_Overlays.Count > 0)
             {
                 var o = m_Overlays[m_Overlays.Count - 1];
@@ -197,7 +240,8 @@ namespace PictureInfo
 
             // 어두운 배경은 패널의 '형제'로 둬야 패널을 눌러도 닫히지 않는다.
             var dimImg = UIKit.Box(root, dim ? Theme.Dim : new Color(0, 0, 0, 0), null, "Dim");
-            UIKit.Stretch(dimImg.rectTransform);
+            // 상태 표시줄·내비게이션 바 뒤까지 어둡게 (안전 영역 밖으로 넉넉히)
+            UIKit.Stretch(dimImg.rectTransform, -OffscreenPad, -OffscreenPad, -OffscreenPad, -OffscreenPad);
             dimImg.raycastTarget = true;
             if (dismissable)
             {
@@ -233,9 +277,24 @@ namespace PictureInfo
             rt.pivot = new Vector2(0.5f, 0);
             rt.anchoredPosition = new Vector2(0, -40); // 아래쪽 둥근 모서리는 화면 밖으로
             rt.sizeDelta = new Vector2(0, 0);
+            AddSheetSkirt(panel);
             UIKit.VStack(panel, 28, 48, 48, 56, 96);
             UIKit.FitHeight(panel);
             return rt;
+        }
+
+        const float OffscreenPad = 600;
+
+        /// <summary>시트 아래에 같은 색을 덧대서 내비게이션 바 뒤까지 시트가 이어져 보이게 한다.</summary>
+        static void AddSheetSkirt(Image panel)
+        {
+            var skirt = UIKit.Box(panel.transform, panel.color, null, "Skirt");
+            skirt.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            var rt = skirt.rectTransform;
+            rt.anchorMin = new Vector2(0, 0);
+            rt.anchorMax = new Vector2(1, 0);
+            rt.offsetMin = new Vector2(0, -OffscreenPad);
+            rt.offsetMax = new Vector2(0, 40); // 둥근 모서리 부분까지 덮는다
         }
 
         /// <summary>높이가 고정된 큰 시트 (목록용). 내용 배치는 호출한 쪽에서 한다.</summary>
@@ -249,6 +308,7 @@ namespace PictureInfo
             rt.anchorMax = new Vector2(1, heightRatio);
             rt.offsetMin = new Vector2(0, -40);
             rt.offsetMax = Vector2.zero;
+            AddSheetSkirt(panel);
             return rt;
         }
 
@@ -304,7 +364,7 @@ namespace PictureInfo
 
         IEnumerator ToastRoutine(string message, float seconds)
         {
-            var card = UIKit.Card(m_ToastLayer, new Color(0.12f, 0.12f, 0.12f, 0.94f), 1.2f, "Toast");
+            var card = UIKit.Card(m_ToastLayer, Theme.Toast, 1.2f, "Toast");
             var rt = card.rectTransform;
             rt.anchorMin = new Vector2(0, 0);
             rt.anchorMax = new Vector2(1, 0);

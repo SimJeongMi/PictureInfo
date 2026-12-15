@@ -20,7 +20,7 @@ namespace PictureInfo
             UIKit.HStack(top, 12, 8, 28, 22, 22);
             UIKit.TextButton(top.transform, "← 뒤로", Theme.Text, () => App.Back(), 250, Theme.LargeSize);
             UIKit.Flex(top.transform);
-            var edit = UIKit.Button(top.transform, "고치기", Theme.PrimarySoft, Theme.Primary,
+            var edit = UIKit.Button(top.transform, "편집", Theme.PrimarySoft, Theme.Primary,
                 () => App.Push(new PersonEditScreen(m_Person)), -1, Theme.LargeSize);
             UIKit.Size(edit, width: 240, flexH: 1);
             var line = UIKit.Box(top.transform, Theme.Line, null, "Line");
@@ -33,13 +33,13 @@ namespace PictureInfo
 
         public override void OnShow()
         {
-            // '고치기'에서 이 사람을 지우고 돌아온 경우
+            // '편집'에서 이 사람을 지우고 돌아온 경우
             if (!DataStore.Db.people.Contains(m_Person))
             {
                 App.Pop();
                 return;
             }
-            App.SetBackground(Theme.Bg);
+            App.SetBackground(Theme.Bg, Color.white, Theme.Bg); // 위 막대가 흰색
             Rebuild();
         }
 
@@ -66,7 +66,7 @@ namespace PictureInfo
             }
             else
             {
-                UIKit.Label(m_Content, "전화번호가 없어요. 위의 '고치기'에서 넣을 수 있어요.",
+                UIKit.Label(m_Content, "전화번호가 없어요. 위의 '편집'에서 넣을 수 있어요.",
                     Theme.SmallSize, Theme.SubText, false, TextAlignmentOptions.Center);
             }
 

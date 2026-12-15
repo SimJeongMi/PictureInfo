@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 18195b75b631cea409d81ee3d9a9ed92
+guid: 38d5f40f8bcd42747b938061f4b34188
 TrueTypeFontImporter:
   externalObjects: {}
   serializedVersion: 4
@@ -9,7 +9,7 @@ TrueTypeFontImporter:
   characterPadding: 1
   includeFontData: 1
   fontNames:
-  - Noto Sans KR
+  - Pretendard
   fallbackFontReferences: []
   customCharacters: 
   fontRenderingMode: 0

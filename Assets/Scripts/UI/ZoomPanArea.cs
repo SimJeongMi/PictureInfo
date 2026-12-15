@@ -18,6 +18,9 @@ namespace PictureInfo
 
         public float Zoom { get; private set; } = 1f;
 
+        /// <summary>두 손가락으로 확대/축소하는 중.</summary>
+        public bool IsPinching => m_Pinching;
+
         /// <summary>확대 배율이 바뀔 때.</summary>
         public event Action<float> ZoomChanged;
         /// <summary>얼굴이 아닌 곳을 한 번 눌렀을 때. 사진 기준 0~1 좌표(원점 왼쪽 위).</summary>

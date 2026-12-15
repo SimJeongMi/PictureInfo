@@ -34,7 +34,7 @@ namespace PictureInfo
             UIKit.DockTop(top.rectTransform, Theme.TopBarHeight);
             UIKit.HStack(top, 12, 8, 28, 22, 22);
             UIKit.TextButton(top.transform, "← 취소", Theme.Text, () => App.Back(), 250, Theme.LargeSize);
-            var title = UIKit.Label(top.transform, IsNew ? "새로운 사람" : "정보 고치기", Theme.LargeSize, Theme.Text, true, TextAlignmentOptions.Center);
+            var title = UIKit.Label(top.transform, IsNew ? "새로운 사람" : "정보 편집", Theme.LargeSize, Theme.Text, true, TextAlignmentOptions.Center);
             UIKit.Size(title, flexW: 1);
             var save = UIKit.Button(top.transform, "저장", Theme.Primary, Color.white, Save, -1, Theme.LargeSize);
             UIKit.Size(save, width: 220, flexH: 1);
@@ -99,7 +99,7 @@ namespace PictureInfo
             if (!string.IsNullOrEmpty(hint)) UIKit.Label(row, hint, Theme.SmallSize - 4, Theme.SubText);
         }
 
-        public override void OnShow() => App.SetBackground(Theme.Bg);
+        public override void OnShow() => App.SetBackground(Theme.Bg, Color.white, Theme.Bg); // 위 막대가 흰색
 
         string Snapshot() => $"{m_Name.text}\n{m_Relation.text}\n{m_Phone.text}\n{m_Memo.text}";
 
