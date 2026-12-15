@@ -136,6 +136,9 @@ namespace PictureInfo
             // 상태 표시줄 / 내비게이션 바 뒤에 비치는 색 (화면의 위·아래 막대 색과 이어지게)
             m_TopFill = UIKit.Box(canvasGo.transform, Theme.Bg, null, "StatusBarFill");
             m_BottomFill = UIKit.Box(canvasGo.transform, Theme.Bg, null, "NavBarFill");
+#if UNITY_EDITOR
+            BuildEditorBarMock();
+#endif
 
             m_SafeRoot = UIKit.Stretch(UIKit.Node("SafeArea", canvasGo.transform));
             m_ScreenLayer = UIKit.Stretch(UIKit.Node("Screens", m_SafeRoot));
@@ -179,7 +182,51 @@ namespace PictureInfo
             if (m_TopFill) m_TopFill.color = t;
             if (m_BottomFill) m_BottomFill.color = b;
             SystemBars.SetColors(t, b);
+#if UNITY_EDITOR
+            TintEditorBarMock(t, b);
+#endif
         }
+
+#if UNITY_EDITOR
+        // 에디터 Game 창 미리보기: 폰의 상태 표시줄(시계·배터리)과 내비게이션 바(최근·홈·뒤로) 흉내.
+        // 폰에서는 이 자리에 진짜 막대가 보이므로 빌드에는 넣지 않는다.
+        readonly List<Graphic> m_MockTop = new List<Graphic>(), m_MockBottom = new List<Graphic>();
+
+        void BuildEditorBarMock()
+        {
+            var clock = UIKit.Label(m_TopFill.transform, "12:30", 34, Color.black, bold: true, name: "MockClock");
+            UIKit.Stretch(clock.rectTransform, 48, 0, 0, 0);
+            m_MockTop.Add(clock);
+            var battery = UIKit.Card(m_TopFill.transform, Color.black, 4f, "MockBattery");
+            Place(battery.rectTransform, 1f, -80, 44, 22);
+            m_MockTop.Add(battery);
+
+            var recent = UIKit.Label(m_BottomFill.transform, "|||", 40, Color.black, align: TextAlignmentOptions.Center, name: "MockRecent");
+            Place(recent.rectTransform, 0.5f, -300, 120, 80);
+            var home = UIKit.Box(m_BottomFill.transform, Color.black, SpriteFactory.Outline, "MockHome");
+            home.pixelsPerUnitMultiplier = 4f;
+            Place(home.rectTransform, 0.5f, 0, 46, 46);
+            var back = UIKit.Label(m_BottomFill.transform, "<", 52, Color.black, align: TextAlignmentOptions.Center, name: "MockBack");
+            Place(back.rectTransform, 0.5f, 300, 120, 80);
+            m_MockBottom.AddRange(new Graphic[] { recent, home, back });
+
+            static void Place(RectTransform rt, float anchorX, float x, float w, float h)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(anchorX, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(w, h);
+                rt.anchoredPosition = new Vector2(x, 0);
+            }
+        }
+
+        void TintEditorBarMock(Color top, Color bottom)
+        {
+            var dark = new Color(0.13f, 0.13f, 0.15f);
+            var light = new Color(0.96f, 0.96f, 0.96f);
+            foreach (var g in m_MockTop) g.color = SystemBars.IsLight(top) ? dark : light;
+            foreach (var g in m_MockBottom) g.color = SystemBars.IsLight(bottom) ? dark : light;
+        }
+#endif
 
         // ---------------- 화면 이동 ----------------
 

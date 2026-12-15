@@ -73,27 +73,34 @@ namespace PictureInfo
             BottomPx = bottom;
             return true;
 #elif UNITY_EDITOR
-            bool changed = s_Simulated;
-            s_Simulated = false;
-            return changed;
+            // 에디터 Game 창에서도 폰처럼 위아래 막대 자리를 비워 둔다 (갤럭시 FHD+ 기준 높이, 폭에 비례).
+            float unit = Mathf.Min(Screen.width, Screen.height) / 1080f;
+            float top = s_SimTop >= 0 ? s_SimTop : EditorStatusBar * unit;
+            float bottom = s_SimBottom >= 0 ? s_SimBottom : EditorNavBar * unit;
+            if (Mathf.Abs(top - TopPx) < 0.5f && Mathf.Abs(bottom - BottomPx) < 0.5f) return false;
+            TopPx = top;
+            BottomPx = bottom;
+            return true;
 #else
             return false;
 #endif
         }
 
 #if UNITY_EDITOR
-        static bool s_Simulated;
+        /// <summary>에디터 미리보기용 막대 높이 (폭 1080 기준 화면 픽셀).</summary>
+        public const float EditorStatusBar = 84, EditorNavBar = 132;
 
-        /// <summary>에디터에서 화면 배치를 확인할 때 막대 높이를 흉내 낸다 (화면 픽셀).</summary>
+        static float s_SimTop = -1, s_SimBottom = -1;
+
+        /// <summary>에디터에서 막대 높이를 직접 정한다 (화면 픽셀). 음수면 기본 미리보기 높이로 돌아간다.</summary>
         public static void Simulate(float topPx, float bottomPx)
         {
-            TopPx = topPx;
-            BottomPx = bottomPx;
-            s_Simulated = true;
+            s_SimTop = topPx;
+            s_SimBottom = bottomPx;
         }
 #endif
 
-        static bool IsLight(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b > 0.6f;
+        internal static bool IsLight(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b > 0.6f;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         static int ToArgb(Color c)
@@ -128,14 +135,18 @@ namespace PictureInfo
                     bottom = insets.Call<int>("getSystemWindowInsetBottom");
                 }
 
-                // Unity 화면이 창 안에서 차지하는 자리. 막대와 겹치는 만큼만 비켜 놓으면 된다
-                // (안드로이드 14 이하에서는 보통 처음부터 막대 사이에 놓여 겹침이 0).
+                // Unity 화면이 창 안에서 차지하는 자리. 막대와 겹치는 만큼만 비켜 놓으면 된다.
+                // Unity는 자기 틀(content의 첫 자식)에 막대 높이만큼 안쪽 여백을 주고 그 안에 그리므로,
+                // 여백을 뺀 자리로 잰다. 보통 겹침이 0이고, Unity가 막대를 덮어 그릴 때만 0보다 크다.
                 const int ContentId = 0x01020002; // android.R.id.content
                 using var content = activity.Call<AndroidJavaObject>("findViewById", ContentId);
                 if (content == null) return;
+                using var frame = content.Call<int>("getChildCount") > 0 ? content.Call<AndroidJavaObject>("getChildAt", 0) : null;
+                var view = frame ?? content;
                 using var r = new AndroidJavaObject("android.graphics.Rect");
-                content.Call<bool>("getGlobalVisibleRect", r);
-                int vTop = r.Get<int>("top"), vBottom = r.Get<int>("bottom");
+                view.Call<bool>("getGlobalVisibleRect", r);
+                int vTop = r.Get<int>("top") + view.Call<int>("getPaddingTop");
+                int vBottom = r.Get<int>("bottom") - view.Call<int>("getPaddingBottom");
                 int decorH = decor.Call<int>("getHeight");
                 if (vBottom <= vTop || decorH <= 0) return;
 
@@ -158,6 +169,26 @@ namespace PictureInfo
                     if (activity == null) return;
                     using var window = activity.Call<AndroidJavaObject>("getWindow");
                     bool lightTop = IsLight(top), lightBottom = IsLight(bottom);
+
+                    // Unity 기본 테마는 전체 화면(상태 표시줄 숨김)이다. 두 막대를 다시 보이게 한다.
+                    const int FlagFullscreen = 0x400; // WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    window.Call("clearFlags", FlagFullscreen);
+                    if (s_Sdk >= 30)
+                    {
+                        using var type = new AndroidJavaClass("android.view.WindowInsets$Type");
+                        using var ctl = window.Call<AndroidJavaObject>("getInsetsController");
+                        ctl?.Call("show", type.CallStatic<int>("systemBars"));
+                    }
+
+                    // 막대 뒤 창 바탕: 위는 top, 아래는 bottom 색 (가운데는 Unity 화면이 덮는다).
+                    // 안드로이드 15부터는 막대가 투명해서 이 바탕이 막대 색이 된다.
+                    using (var orient = new AndroidJavaClass("android.graphics.drawable.GradientDrawable$Orientation"))
+                    using (var tb = orient.GetStatic<AndroidJavaObject>("TOP_BOTTOM"))
+                    using (var bg = new AndroidJavaObject("android.graphics.drawable.GradientDrawable", tb,
+                               new[] { ToArgb(top), ToArgb(top), ToArgb(bottom), ToArgb(bottom) }))
+                        window.Call("setBackgroundDrawable", bg);
+                    // 3버튼 내비게이션 바에 시스템이 덧씌우는 반투명 막을 없애 바탕색이 그대로 보이게
+                    if (s_Sdk >= 29) window.Call("setNavigationBarContrastEnforced", false);
 
                     // 안드로이드 14 이하: 막대 자체에 색을 칠한다 (15부터는 막대가 투명하고 앱 화면이 비친다).
                     if (s_Sdk < 35)

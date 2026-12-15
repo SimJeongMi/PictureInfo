@@ -106,6 +106,9 @@ namespace PictureInfo.EditorTools
             // 막대에 가려지는 부분은 실행 중에 SystemBars가 재서 화면 내용을 비켜 놓는다.
             PlayerSettings.Android.fullscreenMode = FullScreenMode.Windowed;
             PlayerSettings.Android.startInFullscreen = false;
+            // '안전 영역 밖까지 그리기'가 켜져 있으면 Unity가 상태 표시줄을 숨긴다 (안드로이드 11 이상).
+            // 끄면 Unity가 앱 화면을 두 막대 사이에 놓는다.
+            PlayerSettings.Android.renderOutsideSafeArea = false;
 
             // 시작 화면은 앱이 직접 그린다 (IntroOverlay). Unity 기본 로고 화면은 끄고, 혹시 보이더라도 같은 크림색.
             PlayerSettings.SplashScreen.show = false;
