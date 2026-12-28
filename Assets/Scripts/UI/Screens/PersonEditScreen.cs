@@ -52,6 +52,8 @@ namespace PictureInfo
             UIKit.Avatar(faceRow, tex, m_Person?.name, 260);
 
             FieldLabel(c, "이름", "꼭 넣어 주세요");
+            if (ContactPicker.IsSupported)
+                UIKit.Button(c, "내 주소록에서 고르기", Theme.PrimarySoft, Theme.Primary, PickFromContacts, name: "ContactsButton");
             m_Name = UIKit.Input(c, "예) 김영희");
 
             FieldLabel(c, "관계", null);
@@ -108,6 +110,18 @@ namespace PictureInfo
             if (Snapshot() == m_Initial) return false;
             App.Confirm("저장하지 않고 나갈까요?", "입력한 내용이 사라져요.", "나가기", Theme.Danger, () => App.Pop(), "계속 쓰기");
             return true;
+        }
+
+        /// <summary>주소록에서 고른 사람의 이름과 전화번호를 채운다. 관계와 메모는 그대로 둔다.</summary>
+        void PickFromContacts()
+        {
+            ContactPicker.Pick((name, phone) =>
+            {
+                if (!Root) return; // 그사이 화면이 닫힘
+                if (!string.IsNullOrWhiteSpace(name)) m_Name.text = name.Trim();
+                if (!string.IsNullOrWhiteSpace(phone)) m_Phone.text = phone.Trim();
+                App.Toast("이름과 전화번호를 넣었어요.");
+            }, () => App.Toast("주소록에서 가져오지 못했어요.\n직접 넣어 주세요."));
         }
 
         void Save()
