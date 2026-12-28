@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace PictureInfo
 {
-    /// <summary>한 사람의 정보: 큰 얼굴, 이름, 관계, 전화 걸기, 메모, 함께 찍은 사진.</summary>
+    /// <summary>한 사람의 정보: 큰 얼굴, 이름, 관계, 전화 걸기, 메모, 같이 찍은 사진 보기 버튼.</summary>
     public class PersonDetailScreen : UIScreen
     {
         readonly Person m_Person;
@@ -78,28 +78,7 @@ namespace PictureInfo
                 UIKit.Label(memo.transform, p.memo, Theme.BodySize, Theme.Text, false, TextAlignmentOptions.TopLeft);
             }
 
-            var photos = DataStore.PhotosOf(p.id);
-            UIKit.Label(m_Content, $"함께 찍은 사진 {photos.Count}장", Theme.LargeSize, Theme.Text, true);
-            if (photos.Count == 0) return;
-
-            float cell = (Theme.ReferenceResolution.x - Theme.Pad * 2 - 24) / 2f;
-            var grid = UIKit.Node("Photos", m_Content).gameObject.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(cell, cell);
-            grid.spacing = new Vector2(24, 24);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 2;
-            foreach (var ph in photos)
-            {
-                var photo = ph;
-                var frame = UIKit.Card(grid.transform, Color.white, 1.6f, "Photo");
-                frame.raycastTarget = true;
-                frame.gameObject.AddComponent<Button>().onClick.AddListener(() => App.Push(new PhotoScreen(photo, p.id)));
-                var mask = UIKit.Stretch(UIKit.Node("Mask", frame.transform), 12, 12, 12, 12);
-                mask.gameObject.AddComponent<RectMask2D>();
-                var pic = UIKit.Picture(mask, TextureCache.Get(photo.thumbFile));
-                UIKit.Stretch(pic.rectTransform);
-                UIKit.Cover(pic, 1f);
-            }
+            PersonPhotosScreen.OpenButton(m_Content, p);
         }
     }
 }

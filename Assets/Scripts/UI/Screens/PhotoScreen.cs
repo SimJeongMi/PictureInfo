@@ -423,6 +423,10 @@ namespace PictureInfo
                 UIKit.Button(panel, "전화 걸기", Theme.Call, Color.white, () => App.CallPhone(person.phone),
                     Theme.BigButtonHeight, Theme.LargeSize);
             }
+            else
+            {
+                UIKit.Label(panel, "저장된 전화번호가 없어요.", Theme.BodySize, Theme.SubText, false, TextAlignmentOptions.Center);
+            }
             if (!string.IsNullOrEmpty(person.memo))
             {
                 var memo = UIKit.Card(panel, Color.white, 1.6f, "Memo");
@@ -430,11 +434,13 @@ namespace PictureInfo
                 UIKit.Label(memo.transform, person.memo, Theme.BodySize, Theme.Text, false, TextAlignmentOptions.TopLeft);
             }
 
+            PersonPhotosScreen.OpenButton(panel, person, ov.Close);
+
             var row = UIKit.Row(panel, 24);
-            UIKit.Size(UIKit.Button(row, "자세히 보기", Theme.PrimarySoft, Theme.Primary, () =>
+            UIKit.Size(UIKit.Button(row, "정보 편집", Theme.PrimarySoft, Theme.Primary, () =>
             {
                 ov.Close();
-                App.Push(new PersonDetailScreen(person));
+                App.Push(new PersonEditScreen(person));
             }), flexW: 1);
             UIKit.Size(UIKit.Button(row, "다른 사람이에요", Theme.Neutral, Theme.Text, () =>
             {
