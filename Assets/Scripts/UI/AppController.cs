@@ -67,6 +67,7 @@ namespace PictureInfo
             DataStore.Load();
             UIKit.Init();
             BuildRoot();
+            new GameObject("BackupManager", typeof(BackupManager)).transform.SetParent(transform, false);
         }
 
         void Start()

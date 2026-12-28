@@ -20,12 +20,25 @@ namespace PictureInfo
         Button m_TabPhotos, m_TabPeople;
         RectTransform m_PeopleList;
         string m_Search = "";
+        bool m_ShownWarning;
+
+        static BackupManager Backup => BackupManager.Instance;
+        static bool BackupWarning => BackupManager.IsSupported && Backup.State != BackupState.On;
 
         protected override void Build()
         {
             var header = UIKit.DockTop(UIKit.Node("Header", Root), HeaderHeight);
             var title = UIKit.Label(header, Theme.AppName, Theme.TitleSize + 8, Theme.Text, true);
             UIKit.Stretch(title.rectTransform, Theme.Pad, 0, Theme.Pad, 0);
+            if (BackupManager.IsSupported)
+            {
+                var backup = UIKit.Button(header, "백업", Theme.PrimarySoft, Theme.Primary, () => App.Push(new BackupScreen()), 0, Theme.BodySize);
+                var rt = (RectTransform)backup.transform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
+                rt.sizeDelta = new Vector2(200, 116);
+                rt.anchoredPosition = new Vector2(-Theme.Pad, 0);
+                Backup.Changed += OnBackupChanged;
+            }
 
             var tabBar = UIKit.Box(Root, Color.white, null, "TabBar");
             tabBar.raycastTarget = true;
@@ -48,6 +61,18 @@ namespace PictureInfo
             Rebuild();
         }
 
+        public override void Dispose()
+        {
+            if (Backup) Backup.Changed -= OnBackupChanged;
+            base.Dispose();
+        }
+
+        // 경고가 생기거나 없어질 때만 다시 그린다 (자동 백업마다 스크롤이 처음으로 돌아가지 않게).
+        void OnBackupChanged()
+        {
+            if (Root.gameObject.activeSelf && m_ShownWarning != BackupWarning) Rebuild();
+        }
+
         void SwitchTab(Tab t)
         {
             if (s_Tab == t) return;
@@ -60,6 +85,7 @@ namespace PictureInfo
             StyleTab(m_TabPhotos, s_Tab == Tab.Photos);
             StyleTab(m_TabPeople, s_Tab == Tab.People);
             UIKit.DestroyChildren(m_Body);
+            m_ShownWarning = BackupWarning;
             if (s_Tab == Tab.Photos) BuildPhotos();
             else BuildPeople();
         }
@@ -87,8 +113,12 @@ namespace PictureInfo
                     "아직 사진이 없어요.\n\n위의 '사진 추가하기'를 눌러\n친구, 가족과 함께 찍은 사진을\n넣어 보세요.",
                     Theme.BodySize, Theme.SubText, false, TextAlignmentOptions.Center);
                 UIKit.Size(empty, 520);
+                if (BackupWarning) // 앱을 다시 깐 경우
+                    UIKit.Button(content, "백업한 앨범 불러오기", Theme.PrimarySoft, Theme.Primary, () => Backup.ChooseFolder(true),
+                        Theme.BigButtonHeight, Theme.LargeSize);
                 return;
             }
+            if (BackupWarning) BackupBanner(content);
 
             float cellW = (Theme.ReferenceResolution.x - Theme.Pad * 2 - 32) / 2f;
             float picH = cellW * 0.8f;
@@ -99,6 +129,18 @@ namespace PictureInfo
             grid.constraintCount = 2;
 
             foreach (var photo in photos) PhotoCell(grid.transform, photo, cellW, picH);
+        }
+
+        void BackupBanner(Transform parent)
+        {
+            var card = UIKit.Card(parent, Theme.PrimarySoft, 1.6f, "BackupBanner");
+            card.raycastTarget = true;
+            card.gameObject.AddComponent<Button>().onClick.AddListener(() => App.Push(new BackupScreen()));
+            UIKit.VStack(card, 8, 36, 36, 32, 32);
+            bool off = Backup.State == BackupState.Off;
+            UIKit.Label(card.transform, off ? "백업이 꺼져 있어요" : "백업이 안 되고 있어요", Theme.BodySize, Theme.Danger, true);
+            UIKit.Label(card.transform, off ? "앱을 지우면 사진과 이름이 사라져요.\n여기를 눌러 백업을 켜 주세요." : "여기를 눌러 확인해 주세요.",
+                Theme.SmallSize, Theme.Text);
         }
 
         void PhotoCell(Transform parent, PhotoEntry photo, float cellW, float picH)

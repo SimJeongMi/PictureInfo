@@ -7,7 +7,7 @@ using UnityEngine;
 namespace PictureInfo
 {
     /// <summary>
-    /// 모든 데이터는 기기 안(Application.persistentDataPath/album)에만 저장된다.
+    /// 모든 데이터는 기기 안(Application.persistentDataPath/album)에 저장된다. 앱을 지우면 사라지므로 BackupManager가 따로 백업한다.
     /// data.json 한 파일에 사람/사진/얼굴 정보를, 이미지 파일은 하위 폴더에 둔다.
     /// </summary>
     public static class DataStore
@@ -19,6 +19,12 @@ namespace PictureInfo
         const int FaceThumbSize = 320;
 
         public static AppDatabase Db { get; private set; } = new AppDatabase();
+
+        /// <summary>앨범이 바뀌어 저장될 때마다.</summary>
+        public static event Action Saved;
+
+        /// <summary>목록 파일이 없거나 깨져서 빈 앨범으로 시작했으면 true.</summary>
+        public static bool NeedsRecovery { get; private set; }
 
         public static string Root => Path.Combine(Application.persistentDataPath, "album");
         static string DbPath => Path.Combine(Root, "data.json");
@@ -35,15 +41,15 @@ namespace PictureInfo
             Directory.CreateDirectory(Abs(FacesDir));
 
             Db = new AppDatabase();
-            if (!File.Exists(DbPath)) return;
+            NeedsRecovery = !File.Exists(DbPath);
+            if (NeedsRecovery) return;
 
             try
             {
                 var loaded = JsonUtility.FromJson<AppDatabase>(File.ReadAllText(DbPath));
                 if (loaded != null) Db = loaded;
-                Db.people ??= new List<Person>();
-                Db.photos ??= new List<PhotoEntry>();
-                foreach (var p in Db.photos) p.faces ??= new List<FaceTag>();
+                else NeedsRecovery = true;
+                Normalize(Db);
             }
             catch (Exception e)
             {
@@ -52,10 +58,36 @@ namespace PictureInfo
                 var broken = DbPath + ".broken-" + Now();
                 try { File.Copy(DbPath, broken, true); } catch { }
                 Db = new AppDatabase();
+                NeedsRecovery = true;
             }
         }
 
+        public static void Normalize(AppDatabase db)
+        {
+            db.people ??= new List<Person>();
+            db.photos ??= new List<PhotoEntry>();
+            foreach (var p in db.photos) p.faces ??= new List<FaceTag>();
+        }
+
+        /// <summary>백업에서 읽은 앨범을 지금 앨범에 더한다. 이미 있는 사진/사람은 지금 것을 그대로 둔다. 더한 수를 돌려준다.</summary>
+        public static (int photos, int people) Merge(AppDatabase other)
+        {
+            var photos = other.photos.Where(p => GetPhoto(p.id) == null).ToList();
+            var people = other.people.Where(p => GetPerson(p.id) == null).ToList();
+            Db.photos.AddRange(photos);
+            Db.people.AddRange(people);
+            NeedsRecovery = false;
+            Save();
+            return (photos.Count, people.Count);
+        }
+
         public static void Save()
+        {
+            WriteDb();
+            Saved?.Invoke();
+        }
+
+        static void WriteDb()
         {
             var json = JsonUtility.ToJson(Db, true);
             var tmp = DbPath + ".tmp";
