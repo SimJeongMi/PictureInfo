@@ -25,7 +25,8 @@ namespace PictureInfo
         const float SaveDelay = 2f; // 연달아 바꿀 때 한 번에 모아서
 
         public static BackupManager Instance { get; private set; }
-        public static bool IsSupported => Application.isEditor || Application.platform == RuntimePlatform.Android;
+        public static bool IsSupported => Application.isEditor
+            || Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer;
 
         public BackupState State { get; private set; }
         public bool Working => m_Running;
@@ -54,6 +55,9 @@ namespace PictureInfo
         void Start()
         {
             if (!IsSupported || Folder == "") return;
+#if UNITY_IOS && !UNITY_EDITOR
+            PlayerPrefs.SetString(FolderKey, IosBackupFolder.Renew(Folder));
+#endif
             if (!HasAccess(Folder)) { SetState(BackupState.NeedsFolder); return; }
             SetState(BackupState.On);
             // 앨범 목록이 없거나 깨졌으면 빈 앨범을 백업하지 말고 백업에서 되살린다.
@@ -134,8 +138,11 @@ namespace PictureInfo
         {
             var app = AppController.Instance;
             var what = restoreOnly ? "전에 백업할 때 고른 폴더에서" : "'문서' 폴더가 열리면";
-            app.Confirm(restoreOnly ? "백업 불러오기" : "백업 폴더 고르기",
-                $"{what}\n아래쪽 '이 폴더 사용'을 누르고\n이어서 '허용'을 눌러 주세요.",
+            var how = $"{what}\n아래쪽 '이 폴더 사용'을 누르고\n이어서 '허용'을 눌러 주세요.";
+#if UNITY_IOS
+            how = (restoreOnly ? "전에 백업할 때 고른 폴더를 열고" : "'나의 iPhone'에서\n저장할 폴더를 열고") + "\n오른쪽 위 '열기'를 눌러 주세요.";
+#endif
+            app.Confirm(restoreOnly ? "백업 불러오기" : "백업 폴더 고르기", how,
                 "폴더 열기", Theme.Primary, () => Pick(uri => StartCoroutine(LinkRoutine(uri, restoreOnly))));
         }
 
@@ -206,6 +213,9 @@ namespace PictureInfo
                 Debug.LogException(e);
                 OnFolderResult("error");
             }
+#elif UNITY_IOS && !UNITY_EDITOR
+            m_OnPicked = onPicked;
+            IosBackupFolder.Pick(name, nameof(OnFolderResult));
 #else
             m_OnPicked = onPicked;
             Directory.CreateDirectory(EditorFolder);
@@ -213,7 +223,7 @@ namespace PictureInfo
 #endif
         }
 
-        // 자바 쪽에서 UnitySendMessage로 부른다.
+        // 자바(안드로이드)나 Objective-C(아이폰) 쪽에서 UnitySendMessage로 부른다.
         void OnFolderResult(string result)
         {
             var onPicked = m_OnPicked;
@@ -261,6 +271,9 @@ namespace PictureInfo
 #if UNITY_ANDROID && !UNITY_EDITOR
         static IBackupFolder Open(string folder, bool create) => new AndroidBackupFolder(folder, create);
         static bool HasAccess(string folder) => AndroidBackupFolder.HasAccess(folder);
+#elif UNITY_IOS && !UNITY_EDITOR
+        static IBackupFolder Open(string folder, bool create) => new IosBackupFolder(folder, create);
+        static bool HasAccess(string folder) => IosBackupFolder.HasAccess(folder);
 #else
         // 에디터: 폴더 고르기 화면 대신 앨범 옆의 이 폴더를 쓴다.
         public static string EditorFolder => Path.Combine(Application.persistentDataPath, "backup-test");
